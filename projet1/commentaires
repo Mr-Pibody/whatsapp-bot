@@ -1,0 +1,17 @@
+http://localhost/projet1/api_base2.php?matricule=MAT001&champ=acte1_pdf
+// pour tester l'API et récupérer le PDF de l'acte 1 pour le matricule MAT001 (s'ouvre/télécharge)
+
+http://localhost/projet1/api_base2.php?matricule=MAT001&champ=acte2_pdf
+// pour tester l'API et récupérer le PDF de l'acte 2 pour le matricule MAT001 (s'ouvre/télécharge)
+
+http://localhost/projet1/api_base2.php?matricule=MAT001&champ=nom
+// pour tester l'API et récupérer le nom pour le matricule MAT001
+
+http://localhost/projet1/api_base2.php?matricule=MAT001&champ=prenom
+// pour tester l'API et récupérer le prénom pour le matricule MAT001
+
+http://localhost/projet1/api_base2.php?matricule=MAT001&champ=date_creation
+// pour tester l'API et récupérer la date de création pour le matricule MAT001
+
+http://localhost/projet1/api_base2.php?matricule=MAT001
+// pour tester l'API et récupérer toutes les informations pour le matricule MAT001 en JSON
