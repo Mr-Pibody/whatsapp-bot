@@ -1,126 +1,583 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard WhatsApp Bot</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-
   <style>
-    .conversation-active {
-      background-color: #0d6efd !important;
-      color: white !important;
-      font-weight: bold;
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg:           #07090f;
+      --surface:      #0c1018;
+      --surface2:     #111820;
+      --surface3:     #161e28;
+      --border:       rgba(255,255,255,0.07);
+      --border-light: rgba(255,255,255,0.12);
+      --accent:       #25d895;
+      --accent-dim:   rgba(37,216,149,0.12);
+      --accent-glow:  rgba(37,216,149,0.25);
+      --blue:         #3b9eff;
+      --text:         #f0f4ff;
+      --text-2:       rgba(240,244,255,0.6);
+      --text-3:       rgba(240,244,255,0.3);
+      --font: -apple-system, 'SF Pro Display', 'Segoe UI Variable', 'Segoe UI', 'Helvetica Neue', sans-serif;
+    }
+
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ════════ SIDEBAR ════════ */
+    #sidebar {
+      width: 280px;
+      min-width: 280px;
+      height: 100vh;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 10;
+    }
+
+    /* Glowing border line */
+    #sidebar::after {
+      content: '';
+      position: absolute;
+      top: 0; right: 0;
+      width: 1px;
+      height: 100%;
+      background: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(37,216,149,0.5) 35%,
+        rgba(59,158,255,0.4) 65%,
+        transparent 100%
+      );
+    }
+
+    #sidebar-header {
+      padding: 30px 22px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .app-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--accent-dim);
+      border: 1px solid rgba(37,216,149,0.22);
+      border-radius: 100px;
+      padding: 4px 10px 4px 8px;
+      margin-bottom: 16px;
+    }
+
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 7px var(--accent);
+      animation: blink 2.5s ease-in-out infinite;
+    }
+
+    .badge-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    #sidebar-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    #sidebar-title small {
+      display: block;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--text-2);
+      margin-top: 2px;
+    }
+
+    #conv-count {
+      margin-top: 10px;
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    #conversationList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 10px 16px;
+      list-style: none;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.05) transparent;
+    }
+
+    #conversationList::-webkit-scrollbar { width: 3px; }
+    #conversationList::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.07);
+      border-radius: 3px;
+    }
+
+    #conversationList li {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      margin-bottom: 2px;
+      border: 1px solid transparent;
+      transition: background 0.16s, border-color 0.16s, transform 0.14s;
+      color: var(--text-2);
+      font-size: 13.5px;
+      font-weight: 400;
+    }
+
+    #conversationList li:hover {
+      background: var(--surface2);
+      color: var(--text);
+      transform: translateX(3px);
+    }
+
+    #conversationList li.conversation-active {
+      background: var(--accent-dim);
+      border-color: rgba(37,216,149,0.2);
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .conv-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-3);
+      flex-shrink: 0;
+    }
+
+    li.conversation-active .conv-avatar {
+      background: var(--accent-dim);
+      border-color: rgba(37,216,149,0.28);
+      color: var(--accent);
+    }
+
+    .conv-phone {
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: -0.01em;
+    }
+
+    /* ════════ MAIN ════════ */
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #main::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 700px 500px at 85% 0%, rgba(59,158,255,0.045) 0%, transparent 70%),
+        radial-gradient(ellipse 500px 400px at 5% 100%, rgba(37,216,149,0.03) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #chat-header {
+      height: 66px;
+      padding: 0 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      background: rgba(7,9,15,0.75);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      position: relative;
+      z-index: 5;
+      flex-shrink: 0;
+    }
+
+    #header-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+      background: linear-gradient(135deg, var(--accent), var(--blue));
+      color: #fff;
+      transition: background 0.3s;
+    }
+
+    #header-avatar.empty {
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      color: var(--text-3);
+    }
+
+    .header-text { flex: 1; min-width: 0; }
+
+    #chatTitle {
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #chatTitle.placeholder {
+      color: var(--text-3);
+      font-weight: 400;
+    }
+
+    #chatSubtitle {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+
+    .sync-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--text-3);
+      padding: 5px 11px;
+      border-radius: 100px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .sync-ring {
+      width: 12px;
+      height: 12px;
+      border: 1.5px solid rgba(37,216,149,0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 1.1s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── CHAT BOX ── */
+    #chatBox {
+      flex: 1;
+      overflow-y: auto;
+      padding: 26px 28px 16px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 1;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.05) transparent;
+    }
+
+    #chatBox::-webkit-scrollbar { width: 3px; }
+    #chatBox::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.07);
+      border-radius: 3px;
+    }
+
+    /* Empty state */
+    .chat-empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 13px;
+      text-align: center;
+      padding-bottom: 60px;
+    }
+
+    .empty-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+    }
+
+    .chat-empty-state p {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-3);
+      letter-spacing: -0.01em;
+    }
+
+    .chat-empty-state small {
+      font-size: 12px;
+      color: var(--text-3);
+      opacity: 0.55;
+    }
+
+    /* ── MESSAGES ── */
+    .msg-group {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 4px;
+      animation: fadeUp 0.2s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .msg-group.incoming { align-items: flex-start; }
+    .msg-group.outgoing { align-items: flex-end; }
+
+    .msg-bubble {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.56;
+      max-width: 66%;
+      word-break: break-word;
+    }
+
+    .msg-group.incoming .msg-bubble {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      color: var(--text);
+    }
+
+    .msg-group.outgoing .msg-bubble {
+      background: linear-gradient(135deg, #1ec97d 0%, #13a066 100%);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg-time {
+      font-size: 10.5px;
+      margin-top: 4px;
+      padding: 0 2px;
+      color: var(--text-3);
+    }
+
+    .msg-group.outgoing .msg-time { text-align: right; }
+
+    /* Date divider */
+    .date-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 16px 0 12px;
+      color: var(--text-3);
+      font-size: 10.5px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .date-divider::before,
+    .date-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
     }
   </style>
-
 </head>
 <body>
 
-<div class="container-fluid">
-  <div class="row">
-
-    <div class="col-3 bg-dark text-white vh-100 p-3">
-      <h4>Conversations</h4>
-      <ul id="conversationList" class="list-group"></ul>
+<!-- SIDEBAR -->
+<div id="sidebar">
+  <div id="sidebar-header">
+    <div class="app-badge">
+      <div class="badge-dot"></div>
+      <span class="badge-label">Bot actif</span>
     </div>
-
-    <div class="col-9 p-4">
-      <h4 id="chatTitle">Sélectionnez une conversation</h4>
-      <div id="chatBox" class="border p-3" style="height:80vh; overflow-y:auto;"></div>
+    <div id="sidebar-title">
+      Conversations
+      <small>WhatsApp Dashboard</small>
     </div>
+    <div id="conv-count">0 conversation</div>
+  </div>
+  <ul id="conversationList"></ul>
+</div>
 
+<!-- MAIN -->
+<div id="main">
+  <div id="chat-header">
+    <div id="header-avatar" class="empty">—</div>
+    <div class="header-text">
+      <div id="chatTitle" class="placeholder">Sélectionnez une conversation</div>
+      <div id="chatSubtitle">En attente</div>
+    </div>
+    <div class="sync-pill">
+      <div class="sync-ring"></div>
+      Temps réel
+    </div>
+  </div>
+
+  <div id="chatBox">
+    <div class="chat-empty-state" id="emptyState">
+      <div class="empty-icon">💬</div>
+      <p>Aucune conversation ouverte</p>
+      <small>Sélectionnez un contact dans la liste</small>
+    </div>
   </div>
 </div>
 
 <script>
+  let currentPhone = null;
 
-let currentPhone = null;
-
-// Charger conversations
-async function loadConversations() {
-  const res = await fetch('/api/conversations');
-  const data = await res.json();
-  const list = document.getElementById("conversationList");
-
-  list.innerHTML = "";
-
-  data.forEach(conv => {
-    const li = document.createElement("li");
-    li.className = "list-group-item list-group-item-action";
-    li.textContent = conv.phone;
-
-    // 🔥 Si c'est la conversation active → couleur
-    if (conv.phone === currentPhone) {
-      li.classList.add("conversation-active");
-    }
-
-    li.onclick = () => {
-      currentPhone = conv.phone;
-      loadMessages(conv.phone);
-      loadConversations(); // 🔥 recharge pour appliquer la couleur
-    };
-
-    list.appendChild(li);
-  });
-}
-
-// Charger messages
-async function loadMessages(phone) {
-
-  if (!phone) return;
-
-  document.getElementById("chatTitle").innerText =
-    "Conversation avec " + phone;
-
-  const res = await fetch('/api/messages/' + phone);
-  const data = await res.json();
-
-  const chatBox = document.getElementById("chatBox");
-
-  const oldHeight = chatBox.scrollHeight;
-
-  chatBox.innerHTML = "";
-
-  data.forEach(msg => {
-    const div = document.createElement("div");
-    div.className =
-      msg.direction === "incoming"
-        ? "text-start mb-2"
-        : "text-end mb-2";
-
-    div.innerHTML = `
-      <div class="p-2 rounded ${
-        msg.direction === "incoming"
-          ? "bg-light"
-          : "bg-success text-white"
-      }">
-        ${msg.message}
-        <br>
-        <small>${new Date(msg.created_at).toLocaleString()}</small>
-      </div>
-    `;
-
-    chatBox.appendChild(div);
-  });
-
-  if (chatBox.scrollHeight !== oldHeight) {
-    chatBox.scrollTop = chatBox.scrollHeight;
+  function getInitials(phone) {
+    const d = (phone || '').replace(/\D/g, '');
+    return d.slice(-2) || '??';
   }
-}
 
-// 🔥 AUTO REFRESH
-setInterval(() => {
+  function formatTime(iso) {
+    return new Date(iso).toLocaleString('fr-FR', {
+      day: '2-digit', month: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  async function loadConversations() {
+    try {
+      const res  = await fetch('/api/conversations');
+      const data = await res.json();
+      const list = document.getElementById('conversationList');
+      list.innerHTML = '';
+
+      document.getElementById('conv-count').textContent =
+        data.length + ' conversation' + (data.length > 1 ? 's' : '');
+
+      data.forEach(conv => {
+        const li = document.createElement('li');
+        if (conv.phone === currentPhone) li.classList.add('conversation-active');
+
+        li.innerHTML = `
+          <div class="conv-avatar">${getInitials(conv.phone)}</div>
+          <div class="conv-phone">${conv.phone}</div>
+        `;
+
+        li.onclick = () => {
+          currentPhone = conv.phone;
+          loadMessages(conv.phone, true);
+          loadConversations();
+        };
+
+        list.appendChild(li);
+      });
+    } catch (err) {
+      console.error('Erreur conversations:', err);
+    }
+  }
+
+  async function loadMessages(phone, scrollToBottom = false) {
+    if (!phone) return;
+
+    document.getElementById('chatTitle').textContent = phone;
+    document.getElementById('chatTitle').classList.remove('placeholder');
+    document.getElementById('chatSubtitle').textContent = 'Conversation active';
+    const av = document.getElementById('header-avatar');
+    av.textContent = getInitials(phone);
+    av.classList.remove('empty');
+
+    const empty = document.getElementById('emptyState');
+    if (empty) empty.remove();
+
+    try {
+      const res  = await fetch('/api/messages/' + phone);
+      const data = await res.json();
+      const chatBox = document.getElementById('chatBox');
+      chatBox.innerHTML = '';
+
+      let lastDate = null;
+
+      data.forEach(msg => {
+        const dateStr = new Date(msg.created_at).toLocaleDateString('fr-FR');
+
+        if (dateStr !== lastDate) {
+          lastDate = dateStr;
+          const div = document.createElement('div');
+          div.className = 'date-divider';
+          div.textContent = dateStr;
+          chatBox.appendChild(div);
+        }
+
+        const group = document.createElement('div');
+        group.className = 'msg-group ' + (msg.direction === 'incoming' ? 'incoming' : 'outgoing');
+
+        const bubble = document.createElement('div');
+        bubble.className = 'msg-bubble';
+        bubble.textContent = msg.message;
+
+        const time = document.createElement('div');
+        time.className = 'msg-time';
+        time.textContent = formatTime(msg.created_at);
+
+        group.appendChild(bubble);
+        group.appendChild(time);
+        chatBox.appendChild(group);
+      });
+
+      if (scrollToBottom) chatBox.scrollTop = chatBox.scrollHeight;
+    } catch (err) {
+      console.error('Erreur messages:', err);
+    }
+  }
+
+  setInterval(() => {
+    loadConversations();
+    if (currentPhone) loadMessages(currentPhone);
+  }, 2000);
 
   loadConversations();
-
-  if (currentPhone) {
-    loadMessages(currentPhone);
-  }
-
-}, 2000);
-
-loadConversations();
-
 </script>
-
 </body>
 </html>

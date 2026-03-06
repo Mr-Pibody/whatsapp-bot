@@ -6,265 +6,148 @@ const mysql = require("mysql2");
 const app = express();
 app.use(express.json());
 
-/* ===============================
-   VARIABLES D'ENVIRONNEMENT
-================================= */
+// ================= DOSSIERS PUBLICS =================
+app.use("/projet", express.static(path.join(__dirname, "projet")));
+app.use("/projet1", express.static(path.join(__dirname, "projet1")));
+app.use(express.static(__dirname));
 
+// ================= DATABASE POOLS =================
+const db = mysql.createPool({
+  host: "mysql-pibody.alwaysdata.net",
+  user: "pibody",
+  password: "5RQ5q5@q4YMG6B_",
+  database: "pibody_whatsapp_bot",
+  waitForConnections: true,
+  connectionLimit: 10
+});
+
+const dbDossier1 = mysql.createPool({
+  host: "mysql-pibody.alwaysdata.net",
+  user: "pibody",
+  password: "5RQ5q5@q4YMG6B_",
+  database: "pibody_base_dossier_1",
+  waitForConnections: true,
+  connectionLimit: 10
+});
+
+const dbDossier2 = mysql.createPool({
+  host: "mysql-pibody.alwaysdata.net",
+  user: "pibody",
+  password: "5RQ5q5@q4YMG6B_",
+  database: "pibody_base_dossier_2",
+  waitForConnections: true,
+  connectionLimit: 10
+});
+
+db.getConnection((err, conn) => { if(err) console.error("DB whatsapp_bot:",err.message); else conn.release(); });
+dbDossier1.getConnection((err, conn) => { if(err) console.error("DB dossier1:",err.message); else conn.release(); });
+dbDossier2.getConnection((err, conn) => { if(err) console.error("DB dossier2:",err.message); else conn.release(); });
+
+// ================= VARIABLES ENV =================
 const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
 const BASE_PUBLIC_URL = process.env.BASE_PUBLIC_URL;
 
-/* ===============================
-   DOSSIERS STATIQUES
-================================= */
+const userSessions = {}; // Sessions utilisateurs par numéro
 
-app.use("/projet", express.static(path.join(__dirname, "projet")));
-app.use(express.static(__dirname));
-
-/* ===============================
-   CONNEXIONS MYSQL (3 BASES)
-================================= */
-
-const dbBase1 = mysql.createPool({
-  host: process.env.DB1_HOST,
-  user: process.env.DB1_USER,
-  password: process.env.DB1_PASSWORD,
-  database: process.env.DB1_NAME
-});
-
-const dbBase2 = mysql.createPool({
-  host: process.env.DB2_HOST,
-  user: process.env.DB2_USER,
-  password: process.env.DB2_PASSWORD,
-  database: process.env.DB2_NAME
-});
-
-const dbMessages = mysql.createPool({
-  host: process.env.DBM_HOST,
-  user: process.env.DBM_USER,
-  password: process.env.DBM_PASSWORD,
-  database: process.env.DBM_NAME
-});
-
-const userSessions = {};
-
-/* ===============================
-   WEBHOOK VERIFY
-================================= */
-
+// ================= WEBHOOK VERIFY =================
 app.get("/webhook", (req, res) => {
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
-
-  if (mode && token === VERIFY_TOKEN) {
-    return res.status(200).send(challenge);
-  }
+  if (mode === "subscribe" && token === VERIFY_TOKEN) return res.status(200).send(challenge);
   res.sendStatus(403);
 });
 
-/* ===============================
-   VALIDATION MATRICULE
-================================= */
+// ================= VALIDATION MATRICULE =================
+function isValidMatricule(text) { return /^MAT[0-9]{3}$/i.test(text); }
 
-function isValidMatricule(text) {
-  return /^MAT[0-9]{3}$/i.test(text);
+// ================= FONCTION POUR CHERCHER MATRICULE =================
+function findMatriculeInDB(matricule) {
+  return new Promise((resolve) => {
+    dbDossier1.query("SELECT * FROM dossiers WHERE matricule = ?", [matricule], (err1, results1) => {
+      if (err1) return resolve({ error: err1.message });
+
+      if (results1.length > 0) return resolve({ status: "trouvé", data: results1[0], source: "base_dossier_1" });
+
+      dbDossier2.query("SELECT * FROM dossiers WHERE matricule = ?", [matricule], (err2, results2) => {
+        if (err2) return resolve({ error: err2.message });
+        if (results2.length > 0) return resolve({ status: "trouvé", data: results2[0], source: "base_dossier_2" });
+        resolve({ status: "non_trouvé" });
+      });
+    });
+  });
 }
 
-/* ===============================
-   WEBHOOK
-================================= */
-
+// ================= WEBHOOK MESSAGE =================
 app.post("/webhook", async (req, res) => {
+  try {
+    const entry = req.body.entry?.[0];
+    const changes = entry?.changes?.[0];
+    const value = changes?.value;
+    const messages = value?.messages;
+    if (!messages) return res.sendStatus(200);
 
-  const entry = req.body.entry?.[0];
-  const changes = entry?.changes?.[0];
-  const value = changes?.value;
-  const messages = value?.messages;
+    const from = messages[0].from;
+    const msgRaw = messages[0].text?.body?.trim();
+    const msg = msgRaw?.toLowerCase();
+    let reply = "";
 
-  if (!messages) return res.sendStatus(200);
+    db.query("INSERT INTO messages (phone, direction, message) VALUES (?, 'incoming', ?)", [from, msgRaw], () => {});
 
-  const from = messages[0].from;
-  const msgRaw = messages[0].text?.body?.trim();
-  const msg = msgRaw?.toLowerCase();
-  let reply = "";
-
-  // ENREGISTRER MESSAGE ENTRANT
-  dbMessages.query(
-    "INSERT INTO messages (phone, direction, message) VALUES (?, 'incoming', ?)",
-    [from, msgRaw]
-  );
-
-  /* ===============================
-     SALUTATION
-  ================================= */
-
-  if (
-    msg?.includes("bonjour") ||
-    msg?.includes("salut") ||
-    msg?.includes("bonsoir")
-  ) {
-    reply = "Bonjour.\nVeuillez saisir votre matricule (ex: MAT001).";
-  }
-
-  /* ===============================
-     ACTES PDF
-  ================================= */
-
-  else if (msg === "acte1" || msg === "acte2") {
-
-    const session = userSessions[from];
-
-    if (!session) {
-      reply = "Veuillez d'abord saisir votre matricule.";
-    } else {
-
-      const filename = `${msg}_${session.matricule}.pdf`;
-      const fullUrl = `${BASE_PUBLIC_URL}/projet/documents/${filename}`;
-
-      try {
-        await axios.post(
-          `https://graph.facebook.com/v25.0/${value.metadata.phone_number_id}/messages`,
-          {
+    if (msg?.includes("bonjour") || msg?.includes("salut") || msg?.includes("cc") || msg?.includes("bonsoir")) {
+      reply = "Bonjour.\nVeuillez saisir votre matricule (ex: MAT001).";
+    } else if (msg === "acte1" || msg === "acte2") {
+      const session = userSessions[from];
+      if (!session) reply = "Veuillez d'abord saisir votre matricule.";
+      else {
+        const filename = `${msg}_${session.matricule}.pdf`;
+        const fullUrl = session.source === "base_dossier_2" ? `${BASE_PUBLIC_URL}/projet1/documents2/${filename}` : `${BASE_PUBLIC_URL}/projet/documents/${filename}`;
+        try {
+          await axios.post(`https://graph.facebook.com/v25.0/${value.metadata.phone_number_id}/messages`, {
             messaging_product: "whatsapp",
             to: from,
             type: "document",
-            document: {
-              link: fullUrl,
-              filename: filename
-            }
-          },
-          {
-            headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` }
-          }
-        );
-
-        dbMessages.query(
-          "INSERT INTO messages (phone, direction, message) VALUES (?, 'outgoing', ?)",
-          [from, `Document envoyé : ${filename}`]
-        );
-
-        return res.sendStatus(200);
-
-      } catch (err) {
-        reply = "Erreur lors de l'envoi du document.";
+            document: { link: fullUrl, filename }
+          }, { headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` } });
+          db.query("INSERT INTO messages (phone, direction, message) VALUES (?, 'outgoing', ?)", [from, `Document envoyé : ${filename}`], () => {});
+          return res.sendStatus(200);
+        } catch (err) { console.error(err.message); reply = "Erreur lors de l'envoi du document."; }
       }
-    }
-  }
+    } else if (isValidMatricule(msgRaw)) {
+      const matricule = msgRaw.toUpperCase();
+      const result = await findMatriculeInDB(matricule);
 
-  /* ===============================
-     RECHERCHE BASE 1 PUIS BASE 2
-  ================================= */
+      if (result.error) reply = "Erreur serveur.";
+      else if (result.status === "trouvé") {
+        userSessions[from] = { matricule, source: result.source, ...result.data };
+        const data = result.data;
+        reply = `Informations trouvées :\n\nMatricule : ${data.matricule}\nNom : ${data.nom}\nPrénom : ${data.prenom}\nDate création : ${data.date_creation || "Non renseignée"}\n\nTapez 👉 acte1\nTapez 👉 acte2`;
+      } else reply = "Aucun dossier trouvé.";
+    } else reply = "Message non reconnu.";
 
-  else if (isValidMatricule(msgRaw)) {
-
-    dbBase1.query(
-      "SELECT * FROM dossiers WHERE matricule = ?",
-      [msgRaw],
-      (err, results1) => {
-
-        if (results1 && results1.length > 0) {
-
-          userSessions[from] = results1[0];
-
-          reply =
-            `Informations trouvées :\n\n` +
-            `Matricule : ${results1[0].matricule}\n` +
-            `Nom : ${results1[0].nom}\n` +
-            `Prénom : ${results1[0].prenom}\n\n` +
-            `Tapez 👉 acte1\nTapez 👉 acte2`;
-
-          sendReply();
-
-        } else {
-
-          dbBase2.query(
-            "SELECT * FROM dossiers WHERE matricule = ?",
-            [msgRaw],
-            (err, results2) => {
-
-              if (results2 && results2.length > 0) {
-
-                userSessions[from] = results2[0];
-
-                reply =
-                  `Informations trouvées :\n\n` +
-                  `Matricule : ${results2[0].matricule}\n` +
-                  `Nom : ${results2[0].nom}\n` +
-                  `Prénom : ${results2[0].prenom}\n\n` +
-                  `Tapez 👉 acte1\nTapez 👉 acte2`;
-
-              } else {
-                reply = "Aucun dossier trouvé.";
-              }
-
-              sendReply();
-            }
-          );
-        }
-      }
-    );
-
-    return res.sendStatus(200);
-  }
-
-  else {
-    reply = "Message non reconnu.";
-  }
-
-  async function sendReply() {
-    await axios.post(
-      `https://graph.facebook.com/v25.0/${value.metadata.phone_number_id}/messages`,
-      {
+    try {
+      await axios.post(`https://graph.facebook.com/v25.0/${value.metadata.phone_number_id}/messages`, {
         messaging_product: "whatsapp",
         to: from,
-        text: { body: reply },
-      },
-      {
-        headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` }
-      }
-    );
+        text: { body: reply }
+      }, { headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` } });
+      db.query("INSERT INTO messages (phone, direction, message) VALUES (?, 'outgoing', ?)", [from, reply], () => {});
+    } catch (err) { console.error(err.message); }
 
-    dbMessages.query(
-      "INSERT INTO messages (phone, direction, message) VALUES (?, 'outgoing', ?)",
-      [from, reply]
-    );
-  }
-
-  await sendReply();
-  res.sendStatus(200);
+    res.sendStatus(200);
+  } catch (err) { console.error(err.message); res.sendStatus(500); }
 });
 
-/* ===============================
-   DASHBOARD API
-================================= */
-
+// ================= API DASHBOARD =================
 app.get("/api/conversations", (req, res) => {
-  dbMessages.query(
-    "SELECT DISTINCT phone FROM messages ORDER BY id DESC",
-    (err, result) => {
-      if (err) return res.status(500).json(err);
-      res.json(result);
-    }
-  );
+  db.query("SELECT DISTINCT phone FROM messages ORDER BY id DESC", (err, result) => err ? res.status(500).json(err) : res.json(result));
 });
-
 app.get("/api/messages/:phone", (req, res) => {
-  dbMessages.query(
-    "SELECT * FROM messages WHERE phone = ? ORDER BY created_at ASC",
-    [req.params.phone],
-    (err, result) => {
-      if (err) return res.status(500).json(err);
-      res.json(result);
-    }
-  );
+  db.query("SELECT * FROM messages WHERE phone = ? ORDER BY created_at ASC", [req.params.phone], (err, result) => err ? res.status(500).json(err) : res.json(result));
 });
 
-/* ===============================
-   SERVER START
-================================= */
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log("Serveur lancé sur port " + PORT);
-});
+// ================= SERVEUR =================
+const PORT = process.env.PORT || 8100;
+const HOST = process.env.IP || "::";
+app.listen(PORT, HOST, () => console.log(`Serveur démarré sur ${HOST}:${PORT}`));
